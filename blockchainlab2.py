@@ -3,6 +3,8 @@ import json
 import copy
 import matplotlib.pyplot as plt
 from time import time
+from urllib.parse import urlparse
+import requests
 
 
 class Blockchain:
@@ -10,6 +12,7 @@ class Blockchain:
         self.chain = []
         self.current_transactions = []
         self.difficulty = difficulty
+        self.nodes = set()
         self.create_genesis_block()
 
     def new_transaction(self, sender, recipient, amount):
@@ -88,6 +91,7 @@ class Blockchain:
             'previous_hash': '0' * 64
         }
         self.chain.append(genesis)
+    
 
     @staticmethod
     def hash(block, sort_keys=True):
@@ -108,6 +112,66 @@ class Blockchain:
             if not self.hash(block).startswith('0' * self.difficulty):
                 return False, f"Błąd integralności! Niepoprawny hash w bloku {block['index']}"
         return True, "Łańcuch jest poprawny"
+
+
+
+    def register_node(self, address):
+        parsed = urlparse(address)
+        if parsed.netloc:
+            self.nodes.add(parsed.netloc)
+        elif parsed.path:
+            self.nodes.add(parsed.path)
+        else:
+            raise ValueError("Niepoprawny adres węzła")
+
+    def resolve_conflicts(self):
+        neighbours = self.nodes
+        new_chain = None
+        max_length = len(self.chain)
+
+        for node in neighbours:
+            try:
+                response = requests.get(f"http://{node}/chain", timeout=5)
+            except requests.RequestException:
+                continue
+
+            if response.status_code != 200:
+                continue
+
+            try:
+                data = response.json()
+                chain = data["chain"]
+            except (ValueError, KeyError, TypeError):
+                continue
+
+            is_valid, _ = self.is_chain_valid(chain)
+            if len(chain) > max_length and is_valid:
+                max_length = len(chain)
+                new_chain = chain
+
+        if new_chain:
+            new_chain_blocks = set(json.dumps(b, sort_keys=True) for b in new_chain)
+            orphaned_blocks = [b for b in self.chain if json.dumps(b, sort_keys=True) not in new_chain_blocks]
+            
+            recovered_transactions = []
+            for block in orphaned_blocks:
+                for tx in block.get('transactions', []):
+                    if tx.get('sender') != "0":
+                        recovered_transactions.append(tx)
+
+            self.chain = new_chain
+            self.current_transactions = []
+            for tx in recovered_transactions:
+                try:
+                    if tx['sender'] == "0" or self.get_balance(tx['sender']) >= tx['amount']:
+                        if tx not in self.current_transactions:
+                            self.current_transactions.append(tx)
+                except Exception:
+                    pass
+
+            return True
+
+        return False
 
 # LAB 2 
 if __name__ == '__main__':

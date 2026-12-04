@@ -70,6 +70,42 @@ def mine():
         "hash": blockchain.hash(block),
     }), 200
 
+
+#rejestracja wezlow
+@app.post("/nodes/register")
+def register_nodes():
+    values = request.get_json(silent=True) or {}
+    nodes = values.get("nodes")
+    
+    if not nodes:
+        return jsonify({"error": "Podaj liste wezlow w polu 'nodes'"}), 400
+        
+    for node in nodes:
+        try:
+            blockchain.register_node(node)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+            
+    return jsonify({
+        "message": "Dodano nowe wezly",
+        "total_nodes": sorted(list(blockchain.nodes))
+    }), 201
+
+#konsensus
+@app.post("/nodes/resolve")
+def consensus():
+    replaced = blockchain.resolve_conflicts()
+    
+    if replaced:
+        message = "Lancuch zostal zastapiony"
+    else:
+        message = "Lancuch lokalny jest aktualny"
+        
+    return jsonify({
+        "message": message,
+        "chain": blockchain.chain
+    }), 200
+
 if __name__ == "__main__":
     parser = ArgumentParser()
     parser.add_argument("-p", "--port", default=5000, type=int)
